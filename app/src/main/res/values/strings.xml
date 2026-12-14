@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">Troca Wallpaper</string>
+    <string name="folder_title">Pasta de imagens</string>
+    <string name="no_folder">Nenhuma pasta escolhida</string>
+    <string name="image_count">%d imagens</string>
+    <string name="pick_folder">Escolher pasta</string>
+    <string name="pick_folder_first">Escolha uma pasta de imagens primeiro</string>
+    <string name="interval_title">Trocar a cada</string>
+    <string name="target_title">Aplicar em</string>
+    <string name="target_both">Tela inicial e de bloqueio</string>
+    <string name="target_home">Só tela inicial</string>
+    <string name="target_lock">Só tela de bloqueio</string>
+    <string name="random">Ordem aleatória</string>
+    <string name="start">Ativar troca automática</string>
+    <string name="stop">Desativar troca automática</string>
+    <string name="change_now">Trocar agora</string>
+    <string name="changed_to">Wallpaper trocado: %s</string>
+    <string name="status_on">Ativo, troca a cada %s</string>
+    <string name="status_off">Troca automática desativada</string>
+    <string name="hint">Para mudar o intervalo ou a tela com a troca já ativa, desative e ative de novo. O Android pode atrasar a troca alguns minutos para economizar bateria.</string>
+</resources>
