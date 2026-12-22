@@ -2,17 +2,16 @@ package com.hiagomoreno.wallpaper
 
 import android.app.WallpaperManager
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
-import kotlin.math.max
-import kotlin.math.roundToInt
+import java.io.ByteArrayInputStream
+import java.io.IOException
 
 /** Escolhe uma imagem da pasta configurada e aplica como wallpaper. */
 object WallpaperChanger {
     private const val TAG = "WallpaperChanger"
+    private const val MAX_ATTEMPTS = 5
 
     sealed class Outcome {
         data class Changed(val name: String) : Outcome()
@@ -32,6 +31,8 @@ object WallpaperChanger {
         return out.sortedBy { it.uri.toString() }
     }
 
+    /** Só uma troca por vez: a automática e o botão "Trocar agora" escrevem no mesmo arquivo. */
+    @Synchronized
     fun changeNow(context: Context): Outcome {
         val prefs = Prefs(context)
         val folder = prefs.folderUri ?: return Outcome.Failed("Nenhuma pasta escolhida")
@@ -42,19 +43,34 @@ object WallpaperChanger {
         }
         if (images.isEmpty()) return Outcome.Failed("Nenhuma imagem encontrada na pasta")
 
-        val next = pickNext(images, prefs.lastImage, prefs.random)
-        return try {
-            val bitmap = decodeForScreen(context, next.uri)
-                ?: return Outcome.Failed("Não foi possível abrir ${next.name}")
-            apply(context, bitmap, prefs.target)
-            bitmap.recycle()
+        // Uma imagem que não abre é pulada, para a troca não ficar presa nela.
+        var failure = Outcome.Failed("Não foi possível abrir as imagens da pasta")
+        repeat(minOf(MAX_ATTEMPTS, images.size)) {
+            val next = pickNext(images, prefs.lastImage, prefs.random)
             prefs.lastImage = next.uri.toString()
-            Outcome.Changed(next.name ?: "imagem")
+            try {
+                val png = loadForScreen(context, next.uri)
+                if (png != null) return applyOrFail(context, png, prefs.target, next.name ?: "imagem")
+                failure = Outcome.Failed("Não foi possível abrir ${next.name}")
+            } catch (e: Exception) {
+                Log.e(TAG, "Falha ao abrir ${next.uri}", e)
+                failure = Outcome.Failed("Não foi possível abrir ${next.name}")
+            } catch (e: OutOfMemoryError) {
+                Log.e(TAG, "Sem memória para abrir a imagem", e)
+                failure = Outcome.Failed("Imagem grande demais: ${next.name}")
+            }
+        }
+        return failure
+    }
+
+    private fun applyOrFail(context: Context, png: ByteArray, target: Prefs.Target, name: String): Outcome =
+        try {
+            apply(context, png, target)
+            Outcome.Changed(name)
         } catch (e: Exception) {
             Log.e(TAG, "Falha ao trocar wallpaper", e)
             Outcome.Failed(e.message ?: e.javaClass.simpleName)
         }
-    }
 
     private fun pickNext(images: List<DocumentFile>, last: String?, random: Boolean): DocumentFile {
         val lastIndex = images.indexOfFirst { it.uri.toString() == last }
@@ -65,45 +81,25 @@ object WallpaperChanger {
         return images[i]
     }
 
-    /** Decodifica reduzindo a resolução e recorta no centro para a proporção da tela. */
-    private fun decodeForScreen(context: Context, uri: Uri): Bitmap? {
+    private fun loadForScreen(context: Context, uri: Uri): ByteArray? {
         val metrics = context.resources.displayMetrics
         val screenW = minOf(metrics.widthPixels, metrics.heightPixels)
         val screenH = maxOf(metrics.widthPixels, metrics.heightPixels)
-
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-
-        var sample = 1
-        while (bounds.outWidth / (sample * 2) >= screenW && bounds.outHeight / (sample * 2) >= screenH) {
-            sample *= 2
-        }
-        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-        val src = context.contentResolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, opts)
-        } ?: return null
-
-        val scale = max(screenW.toFloat() / src.width, screenH.toFloat() / src.height)
-        val scaledW = (src.width * scale).roundToInt().coerceAtLeast(screenW)
-        val scaledH = (src.height * scale).roundToInt().coerceAtLeast(screenH)
-        val scaled = Bitmap.createScaledBitmap(src, scaledW, scaledH, true)
-        if (scaled !== src) src.recycle()
-
-        val x = (scaledW - screenW) / 2
-        val y = (scaledH - screenH) / 2
-        val cropped = Bitmap.createBitmap(scaled, x, y, screenW, screenH)
-        if (cropped !== scaled) scaled.recycle()
-        return cropped
+        return ImageFitter.toWallpaperPng(screenW, screenH) { context.contentResolver.openInputStream(uri) }
     }
 
-    private fun apply(context: Context, bitmap: Bitmap, target: Prefs.Target) {
-        val wm = WallpaperManager.getInstance(context)
+    /**
+     * Entrega ao sistema um PNG já pronto. O setBitmap comprimiria a imagem direto no arquivo de
+     * wallpaper do sistema, o que leva segundos: se o Android encerrasse o app nesse meio-tempo, o
+     * arquivo ficaria pela metade e o wallpaper sumiria.
+     */
+    private fun apply(context: Context, png: ByteArray, target: Prefs.Target) {
         val flags = when (target) {
             Prefs.Target.BOTH -> WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
             Prefs.Target.HOME -> WallpaperManager.FLAG_SYSTEM
             Prefs.Target.LOCK -> WallpaperManager.FLAG_LOCK
         }
-        wm.setBitmap(bitmap, null, true, flags)
+        val id = WallpaperManager.getInstance(context).setStream(ByteArrayInputStream(png), null, true, flags)
+        if (id == 0) throw IOException("O Android recusou a troca do wallpaper")
     }
 }

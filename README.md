@@ -34,7 +34,8 @@ Precisa do JDK 17 e do Android SDK (o Android Studio já traz os dois).
 
 - `MainActivity` mostra a tela de configuração e guarda as escolhas em `Prefs`.
 - `WallpaperWorker` usa o WorkManager para rodar a troca periodicamente (o Android não permite menos de 15 minutos).
-- `WallpaperChanger` lista as imagens da pasta, escolhe a próxima, reduz e recorta para o tamanho da tela e aplica com o `WallpaperManager`.
+- `WallpaperChanger` lista as imagens da pasta, escolhe a próxima e aplica com o `WallpaperManager`. Imagens que não abrem são puladas.
+- `ImageFitter` reduz e recorta a imagem para o tamanho da tela.
 
 ## Limitações conhecidas
 
